@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Paper Citation Garden</title>
+  <style>
+    body {background:#191C18;}
+    #legend{position:absolute; right:18px; top:18px; background:#232c24; color:#fff; padding:15px; border-radius:12px; font-size:15px;font-family:monospace;}
+    canvas{margin:0 auto;display:block;}
+    #popup{position:absolute;background:#333a;color:#fff;padding:8px 17px;border-radius:7px;pointer-events:none;z-index:4;opacity:.97;font-size:14px;display:none;}
+  </style>
+</head>
+<body>
+<canvas id="garden" width="1025" height="660"></canvas>
+<div id="legend"></div>
+<div id="popup"></div>
+<script>
+// --- Parameters and Color Themes ---
+const W = 1025, H = 660, N_PAPERS = 27, YR0=2004, YR1=2023;
+const PTYPES = ["theory","application","experiment"];
+const COLORS = {"theory":"#B4DCEE","application":"#F9BA41","experiment":"#A9FD9B","classic":"#777","flower":"#FF7AB2"};
+
+const canvas = document.getElementById("garden");
+const ctx = canvas.getContext("2d");
+const legend = document.getElementById("legend");
+const popup = document.getElementById("popup");
+
+// --- Fake Paper Database Generation ---
+let papers=[];
+function makePapers() {
+  papers = [];
+  // 0-2 classics
+  for(let c=0;c<2;c++){
+    let year = YR0+Math.floor(Math.random()*4);
+    papers.push({
+      id:papers.length,
+      title:"Classic "+String.fromCharCode(65+c)+" Foundation",
+      type:"classic",
+      year,
+      citedby:[],
+      cites:[],
+      pop:14+Math.floor(Math.random()*10),
+      topic:PTYPES[0]
+    });
+  }
+  for(let i=0;i<N_PAPERS-2;i++){
+    let type = pick(PTYPES), year = YR0+Math.floor(Math.random()*(YR1-YR0+1));
+    papers.push({
+      id:papers.length,
+      title:type.slice(0,1).toUpperCase()+type.slice(1)+" Paper "+(i+1),
+      type, year, citedby:[], cites:[],
+      pop:8+Math.floor(Math.random()*23),
+      topic:type
+    });
+  }
+  // Add citations (edges)
+  for(let i=0;i<papers.length;i++){
+    for(let j=0;j<papers.length;j++){
+      if(papers[j].year>papers[i].year && Math.random()<0.22){
+        papers[i].citedby.push(papers[j].id);
+        papers[j].cites.push(papers[i].id);
+      }
+    }
+  }
+}
+
+// --- Placement and Layout ---
+let nodes=[], edges=[];
+function layoutGarden(){
+  nodes = papers.map((p,i)=>{
+    let basey=H-88-32*Math.min(7,p.citedby.length);
+    let basex = 95+i*32+Math.sin(i*0.7)*33;
+    return {
+      ...p,
+      x:basex+80*Math.random(), 
+      y:basey+16*Math.random(), 
+      level:p.citedby.length
+    };
+  });
+  // edges for citations
+  edges = [];
+  for(let n of nodes)
+    for(let cid of n.cites){
+      let t = nodes[cid];
+      if(t) edges.push({from:n,to:t});
+    }
+}
+
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+
+// --- Drawing functions ---
+function drawTree(n){
+  // underlying trunk and branches (number of citations)
+  ctx.save();
+  ctx.strokeStyle=COLORS[n.type]||"#70E3A9";
+  ctx.lineWidth=3.6+Math.sqrt(n.citedby.length);
+  ctx.beginPath();
+  ctx.moveTo(n.x,H-15);
+  ctx.bezierCurveTo(n.x,H-65,n.x-22,n.y+87,n.x,n.y+13);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawFlower(n){
+  ctx.save();
+  ctx.translate(n.x,n.y-8);
+  // stem
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,23);
+  ctx.strokeStyle="#203"; ctx.lineWidth=2.1; ctx.stroke();
+  // petals
+  for(let j=0;j<8;j++){
+    ctx.rotate(Math.PI/4);
+    ctx.beginPath();
+    ctx.arc(10,0,7,0,2*Math.PI);
+    ctx.globalAlpha=0.7;
+    ctx.fillStyle=COLORS["flower"];
+    ctx.fill();
+    ctx.globalAlpha=1;
+  }
+  // core
+  ctx.beginPath();
+  ctx.arc(0,0,6,0,2*Math.PI);
+  ctx.fillStyle="#fff";
+  ctx.fill();
+  ctx.restore();
+}
+
+// --- Main Render ---
+function drawGarden(){
+  ctx.clearRect(0,0,W,H);
+  // Draw trees (all nodes)
+  for(const n of nodes) drawTree(n);
+
+  // Draw citation edges
+  for(const e of edges){
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(e.from.x,e.from.y);
+    ctx.quadraticCurveTo(
+      (e.from.x+e.to.x)/2-60*Math.sign(e.from.x-e.to.x),
+      (e.from.y+e.to.y)/2-13,
+      e.to.x,e.to.y);
+    ctx.strokeStyle="#cf5a"; ctx.lineWidth=2;
+    ctx.globalAlpha=0.28; ctx.stroke(); ctx.globalAlpha=1;
+    ctx.restore();
+  }
+
+  // Nodes/flowers
+  for(const n of nodes){
+    // Classic root
+    if(n.type==="classic"){
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(n.x,n.y,15,0,2*Math.PI);
+      ctx.globalAlpha = 0.77;
+      ctx.fillStyle=COLORS[n.type];
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.font="bold 15px monospace";
+      ctx.fillStyle="#fff"; ctx.textAlign="center";
+      ctx.fillText("Root",n.x,n.y+4);
+      ctx.restore();
+    }
+    // "flowers" for highly cited
+    else if(n.citedby.length>4){
+      drawFlower(n);
+      ctx.font="12px monospace";
+      ctx.fillStyle="#fff"; ctx.textAlign="center";
+      ctx.fillText("Paper "+n.id,n.x,n.y-21);
+    } else {
+      // buds or nodes
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(n.x,n.y,8+2*n.level,0,2*Math.PI);
+      ctx.globalAlpha=0.85;
+      ctx.fillStyle=COLORS[n.type];
+      ctx.fill();
+      ctx.globalAlpha=1;
+      ctx.font="12px monospace";
+      ctx.fillStyle="#fff"; ctx.textAlign="center";
+      ctx.fillText(n.id,n.x,n.y+5);
+      ctx.restore();
+    }
+  }
+}
+
+// --- Legend ---
+function showLegend(){
+  legend.innerHTML =
+    `<b>Paper Citation Garden</b><br><br>
+    <span style="color:${COLORS["classic"]}">&#11044;</span> Classic Root Paper<br>
+    <span style="color:${COLORS["flower"]};">&#9728;</span> Highly Cited “Flower”<br>
+    <span style="color:${COLORS["theory"]}">&#9679;</span> Theory<br>
+    <span style="color:${COLORS["application"]}">&#9679;</span> Application<br>
+    <span style="color:${COLORS["experiment"]}">&#9679;</span> Experiment<br>
+    <span style="color:#cf5a">&#9646;</span> Citation Edge<br><br>
+    <span style="color:#ada">Reload = new garden<br>Hover = paper info</span>`;
+}
+
+// --- Hover popup for stats ---
+canvas.addEventListener('mousemove', e=>{
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let found=null;
+  for(const n of nodes){
+    const dx=n.x-mx, dy=n.y-my;
+    if(Math.sqrt(dx*dx+dy*dy)<20){
+      found=n; break;
+    }
+  }
+  if(found){
+    popup.innerHTML =
+      `<b>${found.title}</b><br>
+      Year: <b>${found.year}</b> / Type: ${found.type}<br>
+      Citations: <b>${found.citedby.length}</b><br>
+      Cites: ${found.cites.length}<br>
+      <i>${found.citedby.length>4 ? "Highly cited flower" : (found.type==="classic" ? "Root/Foundation" : "")}</i>`;
+    popup.style.display="block";
+    popup.style.left = (e.clientX+22)+"px";
+    popup.style.top = (e.clientY-8)+"px";
+  } else {
+    popup.style.display="none";
+  }
+});
+
+// --- Build ---
+makePapers();
+layoutGarden();
+drawGarden();
+showLegend();
+
+</script>
+</body>
+</html>
